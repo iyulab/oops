@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- `tag` adds metadata to an existing version (the latest by default) and makes it a saved version, so `prune` keeps it.
+- `find --where key=value` lists the versions in the store that carry the metadata.
+- `rewind --where key=value` puts every file back to the version that carries it, in one call: all affected histories are
+  locked for the whole call, each file's unsaved changes are kept as a saved version first, and a failure stops it with a
+  report of what came back and what did not. `--pick earliest|latest` chooses when a file has several; `--dry-run` shows
+  what would go back. New exit codes: 8 (`ambiguous`), 9 (stopped).
+
 ## 0.4.0
 
 ### Breaking

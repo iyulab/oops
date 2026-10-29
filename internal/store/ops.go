@@ -33,6 +33,11 @@ func (s *Store) Restore(file string, n int, o SaveOptions) (RestoreResult, error
 		return RestoreResult{}, err
 	}
 	defer unlock()
+	return s.restoreLocked(abs, dir, n, o)
+}
+
+// restoreLocked is Restore's work; the caller holds the file's lock.
+func (s *Store) restoreLocked(abs, dir string, n int, o SaveOptions) (RestoreResult, error) {
 	ix, err := s.index(abs)
 	if err != nil {
 		return RestoreResult{}, err

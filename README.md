@@ -41,6 +41,9 @@ automatic version first, so you can return to them too.
 | `oops files` | `ls` | 📁 List versioned files |
 | `oops mv <from> <to>` | | 🚚 Move a file and keep its versions |
 | `oops done <file>` | `untrack` | 🗑️ Stop versioning a file and delete its versions |
+| `oops tag <file> [version] --meta k=v` | `mark` | 🏷️ Add metadata to a version (the latest by default) and keep it from being pruned |
+| `oops find --where k=v` | | 🔎 List the versions in the store that carry it |
+| `oops rewind --where k=v` | | ⏮️ Put every file back to the version that carries it |
 | `oops prune` | | 🧹 Remove old automatic versions |
 | `oops gc` | | 🧹 Remove the versions of files that no longer exist |
 | `oops config` | | ⚙️ Default storage mode |
@@ -57,6 +60,29 @@ oops save notes.md --auto                  # automatic - may be removed by prune
 
 Versions made by `back` to keep unsaved changes are saved versions. `prune` only ever removes automatic
 versions, and never a file's newest version by age.
+
+## Putting Several Files Back Together
+
+Versions carry metadata, so a group of files can share a tag and go back as one:
+
+```bash
+oops save a.txt --auto && oops save b.txt --auto     # a version of each (unchanged files keep their latest)
+oops tag a.txt --meta checkpoint=before-rewrite      # tag the latest version of each file…
+oops tag b.txt --meta checkpoint=before-rewrite
+# … edit and save a.txt and b.txt as you like …
+oops find   --where checkpoint=before-rewrite        # which versions carry it
+oops rewind --where checkpoint=before-rewrite --dry-run   # what would go back
+oops rewind --where checkpoint=before-rewrite             # put all of them back
+```
+
+- `tag` works on a version that already exists, so a file that did not change since you saved it can be part of the group.
+  A tagged version is a saved one: `prune` never removes it.
+- `rewind` locks every affected history for the whole call, keeps each file's unsaved changes as a saved version first
+  (as `back` does), and leaves files that carry no such version alone.
+- A file with more than one matching version is an error (`ambiguous`, exit 8) unless you say `--pick earliest`
+  (the state from before a series of changes began) or `--pick latest`. Nothing is written in that case.
+- If a restore fails, `rewind` stops there, exits 9 and reports what came back, the file it stopped at and what it did
+  not reach; every file that came back has its own safety version.
 
 ## Keeping the Store Small
 
@@ -116,6 +142,9 @@ Saving content equal to the latest version succeeds without a new version:
 | `back`, `oops!` | `{path, restored, savedBefore: version\|null}` |
 | `changes` | `{path, from, to\|null, binary, diff}` |
 | `files` | `{store, files: [{path, versions, latest}], unreadable: [{dir, error}]}` |
+| `tag` | `{path, version}` |
+| `find` | `{store, matches: [{path, version}], unreadable: [{dir, error}]}` |
+| `rewind` | `{dryRun, items: [{path, version, restored, savedBefore?}], failed: {path, code?, message}\|null, notAttempted: [path…], unreadable: […]}` |
 | `prune` | `{dryRun, removed: [{path, n, reason}], freedBytes, totalBytes, overCapBytes, unreadable: [{dir, error}]}` — `removed` lists only what was applied |
 | `gc` | `{orphans, removed, dryRun}` — a history whose index cannot be read is never an orphan |
 | `--version` | `{version}` |
@@ -133,6 +162,8 @@ Saving content equal to the latest version succeeds without a new version:
 | 5 | another oops process kept the lock | `lock_timeout` |
 | 6 | the file does not exist | `file_not_found` |
 | 7 | the target already has versions (`mv`) | `already_tracked` |
+| 8 | a file has several matching versions and `--pick` was not given (`rewind`) | `ambiguous` |
+| 9 | `rewind` stopped at a file (the report is printed; no `error` object) | |
 
 - `--actor <text>` and `--meta key=value` (repeatable) are stored on the version as given.
 - With `--json`, oops never asks a question: `done` and `gc` need `--yes`.

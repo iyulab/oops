@@ -56,6 +56,8 @@ func exitCode(err error) int {
 		return 6
 	case store.CodeAlreadyTracked:
 		return 7
+	case store.CodeAmbiguous:
+		return 8
 	}
 	return 1
 }
@@ -94,6 +96,10 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	err := root.Execute()
 	if err == nil {
 		return 0
+	}
+	var stopped rewindStopped
+	if errors.As(err, &stopped) {
+		return 9 // the report was printed already (one JSON object with --json); the exit code says it stopped
 	}
 	if strings.HasPrefix(err.Error(), "unknown command") {
 		err = usage(err)
@@ -144,7 +150,7 @@ Oops! Made a mistake? No worries - you can always go back!
 
 	root.AddCommand(a.saveCmd(), a.historyCmd(), a.catCmd(), a.nowCmd(), a.filesCmd(),
 		a.backCmd(), a.undoCmd(), a.doneCmd(), a.mvCmd(), a.changesCmd(), a.pruneCmd(), a.gcCmd(),
-		a.updateCmd(), a.configCmd())
+		a.tagCmd(), a.findCmd(), a.rewindCmd(), a.updateCmd(), a.configCmd())
 	return root
 }
 

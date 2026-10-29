@@ -14,6 +14,7 @@ const (
 	CodeFileNotFound    Code = "file_not_found"
 	CodeLockTimeout     Code = "lock_timeout"
 	CodeAlreadyTracked  Code = "already_tracked"
+	CodeAmbiguous       Code = "ambiguous"
 )
 
 // Error is an error with a stable code.
