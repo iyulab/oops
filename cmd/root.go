@@ -16,7 +16,7 @@ import (
 )
 
 // Version is the oops release.
-var Version = "0.4.0"
+var Version = "0.5.0"
 
 type app struct {
 	stdout, stderr io.Writer

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
 
 ### Added
 - `tag` adds metadata to an existing version (the latest by default) and makes it a saved version, so `prune` keeps it.
