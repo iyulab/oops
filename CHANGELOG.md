@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.1
 
 ### Added
 - Releases carry a `SHA256SUMS` file, and `oops update` installs a download only when it matches.

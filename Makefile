@@ -1,6 +1,6 @@
 .PHONY: build test clean release
 
-VERSION ?= 0.5.0
+VERSION ?= 0.5.1
 BINARY_NAME = oops
 BUILD_DIR = build
 
