@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- Releases carry a `SHA256SUMS` file, and `oops update` installs a download only when it matches.
+
+### Fixed
+- `oops update` failed on Linux with "text file busy". The new binary is now written next to the old one and renamed over
+  it, so an interrupted update leaves the old one whole. Up to 0.5.0 on Linux, install this version by hand once.
+- `oops update` compared versions as text and would not have offered 0.10.0 to 0.9.0.
+- Stored content and restored files are flushed to disk before they are renamed into place, so a power cut does not leave a
+  version whose content is empty.
+- Content is checked against its hash when it is read: a damaged version is an error instead of being restored, and saving
+  the same content again repairs it.
+
 ## 0.5.0
 
 ### Added

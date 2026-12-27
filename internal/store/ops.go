@@ -97,7 +97,7 @@ func writeAtomic(abs string, data []byte) error {
 		}
 	}
 	tmp := target + ".oops-tmp"
-	err := os.WriteFile(tmp, data, mode|0o200)
+	err := writeSynced(tmp, data, mode|0o200)
 	if err == nil {
 		err = os.Rename(tmp, target)
 	}

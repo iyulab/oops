@@ -24,13 +24,11 @@ func blobPath(dir, hash string, gz bool) string {
 	return filepath.Join(dir, "blobs", name)
 }
 
-// putBlob stores data under its hash; storing the same content twice is a no-op.
+// putBlob stores data under its hash; storing the same content twice is a no-op,
+// unless the stored copy is damaged, in which case it is replaced.
 func putBlob(dir string, data []byte, gz bool) (string, error) {
 	h := HashBytes(data)
-	if _, err := os.Stat(blobPath(dir, h, false)); err == nil {
-		return h, nil
-	}
-	if _, err := os.Stat(blobPath(dir, h, true)); err == nil {
+	if _, err := getBlob(dir, h); err == nil {
 		return h, nil
 	}
 	if err := os.MkdirAll(filepath.Join(dir, "blobs"), 0o755); err != nil {
@@ -46,24 +44,57 @@ func putBlob(dir string, data []byte, gz bool) (string, error) {
 	}
 	final := blobPath(dir, h, gz)
 	tmp := final + ".tmp"
-	if err := os.WriteFile(tmp, body, 0o644); err != nil {
+	if err := writeSynced(tmp, body, 0o644); err != nil {
 		return "", err
 	}
-	return h, os.Rename(tmp, final)
+	if err := os.Rename(tmp, final); err != nil {
+		return "", err
+	}
+	os.Remove(blobPath(dir, h, !gz)) // only a damaged copy can be there
+	return h, nil
 }
 
+// getBlob reads content back and checks it against its hash, so a damaged copy
+// is an error and never handed out as the version.
 func getBlob(dir, hash string) ([]byte, error) {
-	if b, err := os.ReadFile(blobPath(dir, hash, false)); err == nil {
-		return b, nil
+	damaged := false
+	for _, gz := range []bool{false, true} {
+		b, err := os.ReadFile(blobPath(dir, hash, gz))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if gz {
+			b, err = compress.Decompress(b)
+		}
+		if err == nil && HashBytes(b) == hash {
+			return b, nil
+		}
+		damaged = true
 	}
-	b, err := os.ReadFile(blobPath(dir, hash, true))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, errf(CodeVersionNotFound, "content %s is missing from the store", hash[:12])
+	if damaged {
+		return nil, errf(CodeVersionNotFound, "content %s is damaged in the store", hash[:12])
 	}
+	return nil, errf(CodeVersionNotFound, "content %s is missing from the store", hash[:12])
+}
+
+// writeSynced writes a file and flushes it to disk, so that a rename that
+// follows never lands before the bytes do.
+func writeSynced(path string, data []byte, mode os.FileMode) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, mode)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	return compress.Decompress(b)
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	return err
 }
 
 func blobDiskSize(dir, hash string) int64 {

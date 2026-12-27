@@ -188,50 +188,29 @@ func TestCheckForUpdate(t *testing.T) {
 					tagName = "v0.1.0"
 				}
 
-				latestVersion := strings.TrimPrefix(tagName, "v")
-				currentVersion := strings.TrimPrefix(tt.currentVersion, "v")
-
-				hasUpdate := latestVersion != currentVersion && latestVersion > currentVersion
+				hasUpdate := isNewer(tagName, tt.currentVersion)
 				if hasUpdate != tt.wantUpdate {
-					t.Errorf("hasUpdate = %v, want %v (latest: %s, current: %s)", hasUpdate, tt.wantUpdate, latestVersion, currentVersion)
+					t.Errorf("hasUpdate = %v, want %v (latest: %s, current: %s)", hasUpdate, tt.wantUpdate, tagName, tt.currentVersion)
 				}
 			}
 		})
 	}
 }
 
-func TestCopyFile(t *testing.T) {
-	tmpDir := t.TempDir()
-	srcFile := filepath.Join(tmpDir, "source.txt")
-	dstFile := filepath.Join(tmpDir, "dest.txt")
-
-	content := []byte("test content for copy")
-	if err := os.WriteFile(srcFile, content, 0644); err != nil {
+func TestReplaceExecutableSourceNotExist(t *testing.T) {
+	dir := t.TempDir()
+	dst := filepath.Join(dir, "oops")
+	if err := os.WriteFile(dst, []byte("old binary"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-
-	if err := copyFile(srcFile, dstFile); err != nil {
-		t.Fatalf("copyFile failed: %v", err)
-	}
-
-	copied, err := os.ReadFile(dstFile)
-	if err != nil {
-		t.Fatalf("Failed to read copied file: %v", err)
-	}
-
-	if string(copied) != string(content) {
-		t.Errorf("Copied content = %q, want %q", string(copied), string(content))
-	}
-}
-
-func TestCopyFileSourceNotExist(t *testing.T) {
-	tmpDir := t.TempDir()
-	srcFile := filepath.Join(tmpDir, "nonexistent.txt")
-	dstFile := filepath.Join(tmpDir, "dest.txt")
-
-	err := copyFile(srcFile, dstFile)
-	if err == nil {
+	if err := replaceExecutable(filepath.Join(dir, "nonexistent"), dst); err == nil {
 		t.Error("Expected error when source file doesn't exist")
+	}
+	if b, _ := os.ReadFile(dst); string(b) != "old binary" {
+		t.Errorf("old binary changed: %q", b)
+	}
+	if es, _ := os.ReadDir(dir); len(es) != 1 {
+		t.Errorf("left behind: %v", es)
 	}
 }
 
@@ -295,14 +274,12 @@ func TestVersionComparison(t *testing.T) {
 		{"0.2.0", "0.1.0", false},
 		{"1.0.0", "2.0.0", true},
 		{"v0.1.0", "v0.2.0", true},
-		{"0.9.0", "0.10.0", false}, // String comparison quirk: "0.10.0" < "0.9.0"
+		{"0.9.0", "0.10.0", true}, // numbers, not text
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.current+"_vs_"+tt.latest, func(t *testing.T) {
-			latest := strings.TrimPrefix(tt.latest, "v")
-			current := strings.TrimPrefix(tt.current, "v")
-			hasUpdate := latest != current && latest > current
+			hasUpdate := isNewer(tt.latest, tt.current)
 
 			if hasUpdate != tt.wantUpdate {
 				t.Errorf("Version %s vs %s: hasUpdate = %v, want %v", tt.current, tt.latest, hasUpdate, tt.wantUpdate)

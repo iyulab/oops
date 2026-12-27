@@ -44,7 +44,7 @@ Examples:
 			if asset == nil {
 				return fmt.Errorf("no download for this platform; download it from %s", release.HTMLURL)
 			}
-			if err := updater.DownloadAndInstall(asset); err != nil {
+			if err := updater.DownloadAndInstall(release, asset); err != nil {
 				return fmt.Errorf("update failed (%v); download it from %s", err, release.HTMLURL)
 			}
 			a.emit(map[string]any{"updated": release.TagName}, func() {

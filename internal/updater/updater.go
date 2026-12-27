@@ -4,6 +4,8 @@ import (
 	"archive/tar"
 	"archive/zip"
 	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -17,6 +19,9 @@ import (
 const (
 	GitHubRepo   = "iyulab/oops"
 	GitHubAPIURL = "https://api.github.com/repos/" + GitHubRepo + "/releases/latest"
+
+	// ChecksumsName is the release asset that lists the SHA-256 of the others.
+	ChecksumsName = "SHA256SUMS"
 )
 
 // Release represents a GitHub release
@@ -39,15 +44,7 @@ func CheckForUpdate(currentVersion string) (*Release, bool, error) {
 		return nil, false, err
 	}
 
-	// Compare versions (strip 'v' prefix if present)
-	latestVersion := strings.TrimPrefix(release.TagName, "v")
-	currentVersion = strings.TrimPrefix(currentVersion, "v")
-
-	if latestVersion != currentVersion && latestVersion > currentVersion {
-		return release, true, nil
-	}
-
-	return release, false, nil
+	return release, isNewer(release.TagName, currentVersion), nil
 }
 
 // getLatestRelease fetches the latest release from GitHub
@@ -124,8 +121,9 @@ func FindAsset(release *Release) *Asset {
 	return nil
 }
 
-// DownloadAndInstall downloads and installs the update
-func DownloadAndInstall(asset *Asset) error {
+// DownloadAndInstall downloads the release's asset, checks it against the
+// release's checksums and installs it in place of the running binary.
+func DownloadAndInstall(release *Release, asset *Asset) error {
 	// Get current executable path
 	execPath, err := os.Executable()
 	if err != nil {
@@ -134,6 +132,15 @@ func DownloadAndInstall(asset *Asset) error {
 	execPath, err = filepath.EvalSymlinks(execPath)
 	if err != nil {
 		return fmt.Errorf("failed to resolve executable path: %v", err)
+	}
+
+	return downloadAndInstall(release, asset, execPath)
+}
+
+func downloadAndInstall(release *Release, asset *Asset, execPath string) error {
+	want, err := fetchChecksum(release, asset.Name)
+	if err != nil {
+		return err
 	}
 
 	// Download the asset
@@ -154,11 +161,17 @@ func DownloadAndInstall(asset *Asset) error {
 	}
 	defer os.Remove(tmpFile.Name())
 
-	if _, err := io.Copy(tmpFile, resp.Body); err != nil {
-		tmpFile.Close()
+	sum := sha256.New()
+	_, err = io.Copy(io.MultiWriter(tmpFile, sum), resp.Body)
+	if cerr := tmpFile.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
 		return fmt.Errorf("failed to save update: %v", err)
 	}
-	tmpFile.Close()
+	if got := hex.EncodeToString(sum.Sum(nil)); got != want {
+		return fmt.Errorf("%s does not match its checksum; nothing was installed", asset.Name)
+	}
 
 	// Extract the binary
 	var newBinary string
@@ -176,30 +189,97 @@ func DownloadAndInstall(asset *Asset) error {
 	}
 	defer os.Remove(newBinary)
 
-	// Replace the current executable
-	// On Windows, we need to rename the old one first
-	if runtime.GOOS == "windows" {
-		oldPath := execPath + ".old"
-		os.Remove(oldPath) // Remove any existing .old file
-		if err := os.Rename(execPath, oldPath); err != nil {
-			return fmt.Errorf("failed to backup old version: %v", err)
-		}
-		defer os.Remove(oldPath)
-	}
-
-	// Copy new binary to exec path
-	if err := copyFile(newBinary, execPath); err != nil {
+	if err := replaceExecutable(newBinary, execPath); err != nil {
 		return fmt.Errorf("failed to install update: %v", err)
 	}
+	return nil
+}
 
-	// Make executable on Unix
+// replaceExecutable puts the binary src in place of execPath, which may be
+// running. The new file is written next to it and renamed over it: a running
+// binary cannot be opened for writing on Linux, and an interrupted install
+// leaves the old binary whole.
+func replaceExecutable(src, execPath string) error {
+	staged, err := os.CreateTemp(filepath.Dir(execPath), ".oops-new-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(staged.Name()) // nothing is left to remove once renamed
+
+	err = copyInto(staged, src)
+	if cerr := staged.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	if err := os.Chmod(staged.Name(), 0o755); err != nil {
+		return err
+	}
 	if runtime.GOOS != "windows" {
-		if err := os.Chmod(execPath, 0755); err != nil {
-			return fmt.Errorf("failed to set permissions: %v", err)
-		}
+		return os.Rename(staged.Name(), execPath)
 	}
 
+	// Windows cannot rename over a running binary, but can move it away.
+	oldPath := execPath + ".old"
+	os.Remove(oldPath) // left by an earlier update
+	if err := os.Rename(execPath, oldPath); err != nil {
+		return fmt.Errorf("failed to back up the old version: %v", err)
+	}
+	if err := os.Rename(staged.Name(), execPath); err != nil {
+		if rerr := os.Rename(oldPath, execPath); rerr != nil {
+			return fmt.Errorf("%v; the old version is at %s", err, oldPath)
+		}
+		return err
+	}
+	os.Remove(oldPath) // fails while it is running; the next update removes it
 	return nil
+}
+
+func copyInto(dst *os.File, src string) error {
+	f, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if _, err := io.Copy(dst, f); err != nil {
+		return err
+	}
+	return dst.Sync()
+}
+
+// fetchChecksum returns the SHA-256 that the release's checksum file lists for
+// the named asset.
+func fetchChecksum(release *Release, name string) (string, error) {
+	url := ""
+	for _, a := range release.Assets {
+		if a.Name == ChecksumsName {
+			url = a.BrowserDownloadURL
+		}
+	}
+	if url == "" {
+		return "", fmt.Errorf("the release has no %s to check the download against", ChecksumsName)
+	}
+	resp, err := http.Get(url)
+	if err != nil {
+		return "", fmt.Errorf("failed to download %s: %v", ChecksumsName, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return "", fmt.Errorf("failed to download %s: %s", ChecksumsName, resp.Status)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return "", fmt.Errorf("failed to download %s: %v", ChecksumsName, err)
+	}
+	for _, line := range strings.Split(string(body), "\n") {
+		// "<hash>  <name>", or "<hash> *<name>" in binary mode
+		f := strings.Fields(line)
+		if len(f) == 2 && strings.TrimPrefix(f[1], "*") == name {
+			return strings.ToLower(f[0]), nil
+		}
+	}
+	return "", fmt.Errorf("%s does not list %s", ChecksumsName, name)
 }
 
 func extractZip(zipPath string) (string, error) {
@@ -276,21 +356,4 @@ func extractTarGz(tarGzPath string) (string, error) {
 	}
 
 	return "", fmt.Errorf("binary not found in archive")
-}
-
-func copyFile(src, dst string) error {
-	sourceFile, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer sourceFile.Close()
-
-	destFile, err := os.Create(dst)
-	if err != nil {
-		return err
-	}
-	defer destFile.Close()
-
-	_, err = io.Copy(destFile, sourceFile)
-	return err
 }

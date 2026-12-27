@@ -76,6 +76,10 @@ jobs:
           path: artifacts
           merge-multiple: true
 
+      - name: Write checksums
+        working-directory: artifacts
+        run: sha256sum *.zip *.tar.gz | tee SHA256SUMS
+
       - name: Create Release
         uses: softprops/action-gh-release@v2
         with:
