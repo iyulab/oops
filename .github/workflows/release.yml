@@ -48,12 +48,16 @@ jobs:
           VERSION=${{ steps.version.outputs.VERSION }}
           OUTPUT_NAME=oops-${{ matrix.goos }}-${{ matrix.goarch }}
 
+          ./scripts/third-party-notices.sh THIRD-PARTY-NOTICES.txt
+          # The updater takes the first entry whose name contains "oops": the other files must not.
+          EXTRA="LICENSE THIRD-PARTY-NOTICES.txt"
+
           if [ "${{ matrix.goos }}" = "windows" ]; then
             go build -ldflags "-X github.com/iyulab/oops/cmd.Version=${VERSION#v}" -o ${OUTPUT_NAME}.exe .
-            zip ${OUTPUT_NAME}.zip ${OUTPUT_NAME}.exe
+            zip ${OUTPUT_NAME}.zip ${OUTPUT_NAME}.exe ${EXTRA}
           else
             go build -ldflags "-X github.com/iyulab/oops/cmd.Version=${VERSION#v}" -o ${OUTPUT_NAME} .
-            tar -czvf ${OUTPUT_NAME}.tar.gz ${OUTPUT_NAME}
+            tar -czvf ${OUTPUT_NAME}.tar.gz ${OUTPUT_NAME} ${EXTRA}
           fi
 
       - name: Upload artifact

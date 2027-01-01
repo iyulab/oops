@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- Release archives carry `LICENSE` and `THIRD-PARTY-NOTICES.txt`, the licence texts of the Go modules in the binary.
+
 ## 0.5.1
 
 ### Added

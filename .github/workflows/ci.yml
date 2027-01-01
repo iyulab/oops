@@ -23,6 +23,12 @@ jobs:
       - name: Run tests
         run: go test -v -race -coverprofile=coverage.out ./...
 
+      - name: Third-party notices
+        run: |
+          for target in linux/amd64 darwin/arm64 windows/amd64; do
+            GOOS=${target%/*} GOARCH=${target#*/} ./scripts/third-party-notices.sh notices.txt
+          done
+
       - name: Upload coverage
         uses: codecov/codecov-action@v4
         with:
